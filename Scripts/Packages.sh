@@ -77,8 +77,6 @@ UPDATE_PACKAGE "passwall2" "Openwrt-Passwall/openwrt-passwall2" "main" "pkg"
 UPDATE_PACKAGE "xray-core" "Openwrt-Passwall/openwrt-passwall-packages" "main" "pkg"
 UPDATE_PACKAGE "ipt2socks" "Openwrt-Passwall/openwrt-passwall-packages" "main" "pkg"
 
-UPDATE_PACKAGE "luci-app-tailscale" "asvow/luci-app-tailscale" "main"
-
 UPDATE_PACKAGE "ddns-go" "sirpdboy/luci-app-ddns-go" "main"
 UPDATE_PACKAGE "diskman" "lisaac/luci-app-diskman" "master"
 UPDATE_PACKAGE "easytier" "EasyTier/luci-app-easytier" "main"
@@ -89,37 +87,7 @@ UPDATE_PACKAGE "openlist2" "sbwml/luci-app-openlist2" "main"
 UPDATE_PACKAGE "qbittorrent" "sbwml/luci-app-qbittorrent" "master" "" "qt6base qt6tools rblibtorrent"
 UPDATE_PACKAGE "qmodem" "FUjr/QModem" "main"
 UPDATE_PACKAGE "quickfile" "sbwml/luci-app-quickfile" "main"
-UPDATE_PACKAGE "viking" "VIKINGYFY/packages" "main" "" "luci-app-timewol luci-app-wolplus"
 UPDATE_PACKAGE "vnt" "lmq8267/luci-app-vnt" "main"
-
-#iStore应用商店(直接用 GitHub 官方 linkease/istore, Actions runner 访问 GitHub 无压力; 之前用 gitcode 镜像同步滞后导致版本旧)
-#luci-app-store 依赖链: luci-app-store -> luci-lib-taskd -> luci-lib-xterm + taskd(二进制后端)
-#这4个包都在 istore 仓库的 luci/ 子目录下, 官方feeds都没有, 必须一并提取否则依赖不满足静默不编入
-#其余 curl/tar/mount-utils/script-utils(=util-linux) 官方源有
-if [ ! -d ./luci-app-store ]; then
-	git clone --depth=1 --single-branch --branch main "https://github.com/linkease/istore.git" ./istore-tmp
-	cp -rf ./istore-tmp/luci/luci-app-store ./
-	cp -rf ./istore-tmp/luci/luci-lib-taskd ./
-	cp -rf ./istore-tmp/luci/luci-lib-xterm ./
-	cp -rf ./istore-tmp/luci/taskd ./
-	rm -rf ./istore-tmp
-	echo "iStore (luci-app-store + luci-lib-taskd + luci-lib-xterm + taskd) cloned from GitHub linkease/istore!"
-fi
-
-#rtp2httpd IPTV组播转单播(官方feeds没有, 从 stackia/rtp2httpd 提取)
-#两个包: openwrt-support/rtp2httpd(核心) + openwrt-support/luci-app-rtp2httpd(LuCI)
-#纯CMake无外部库依赖, luci.mk官方feed有, 依赖闭环无坑
-if [ ! -d ./rtp2httpd ]; then
-	git clone --depth=1 --single-branch --branch main "https://github.com/stackia/rtp2httpd.git" ./rtp2httpd-tmp
-	cp -rf ./rtp2httpd-tmp/openwrt-support/rtp2httpd ./
-	cp -rf ./rtp2httpd-tmp/openwrt-support/luci-app-rtp2httpd ./
-	#非versioned的Makefile的Build/Prepare是"cp $(CURDIR)/../../*"依赖整仓源码, 单独提取子目录会缺源码编译失败
-	#改用上游提供的Makefile.versioned(按tag下源码tarball+PKG_HASH), 重命名覆盖Makefile
-	mv -f ./rtp2httpd/Makefile.versioned ./rtp2httpd/Makefile
-	mv -f ./luci-app-rtp2httpd/Makefile.versioned ./luci-app-rtp2httpd/Makefile
-	rm -rf ./rtp2httpd-tmp
-	echo "rtp2httpd (rtp2httpd + luci-app-rtp2httpd) cloned with versioned Makefile!"
-fi
 
 #更新软件包版本
 UPDATE_VERSION() {
