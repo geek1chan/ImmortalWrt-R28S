@@ -92,49 +92,14 @@ fi
 
 #修复aic8800编译失败
 #上游mac80211将cfg80211的add_key/get_key/del_key参数bool pairwise改为enum nl80211_key_type
-#aic8800驱动未适配, 注入补丁适配新接口; 上游修复后删除本段
-AIC_PATCH_DIR="./kernel/aic8800/patches"
-if [ -d "$AIC_PATCH_DIR" ]; then
+#aic8800驱动未适配; 在Makefile的BuildPackage前插入Build/Prepare, prepare后sed替换签名
+#参数名pairwise不变, GROUP=0/PAIRWISE=1与内部bool用法兼容; 上游修复后删除本段
+AIC_MK="./kernel/aic8800/Makefile"
+if [ -f "$AIC_MK" ]; then
 	echo " "
 
-	cat > "$AIC_PATCH_DIR/090-fix-cfg80211-key-type.patch" <<'PATCH_EOF'
---- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
-+++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
-@@ -2283,10 +2283,12 @@
- static int rwnx_cfg80211_add_key(struct wiphy *wiphy, struct net_device *netdev,
- #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                int link_id,
- #endif
--                               u8 key_index, bool pairwise, const u8 *mac_addr,
-+                               u8 key_index, enum nl80211_key_type key_type,
-+                               const u8 *mac_addr,
-                                struct key_params *params)
- {
-+    bool pairwise = (key_type == NL80211_KEYTYPE_PAIRWISE);
-     struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-     struct rwnx_vif *vif = netdev_priv(netdev);
-     int i, error = 0;
-@@ -2398,8 +2400,8 @@
- static int rwnx_cfg80211_get_key(struct wiphy *wiphy, struct net_device *netdev,
- #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                int link_id,
- #endif
--                               u8 key_index, bool pairwise, const u8 *mac_addr,
-+                               u8 key_index, enum nl80211_key_type key_type, const u8 *mac_addr,
-                                void *cookie,
-                                void (*callback)(void *cookie, struct key_params*))
- {
-@@ -2416,8 +2418,8 @@
- static int rwnx_cfg80211_del_key(struct wiphy *wiphy, struct net_device *netdev,
- #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                                int link_id,
- #endif
--                               u8 key_index, bool pairwise, const u8 *mac_addr)
-+                               u8 key_index, enum nl80211_key_type key_type, const u8 *mac_addr)
- {
-     struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-     struct rwnx_vif *vif = netdev_priv(netdev);
-PATCH_EOF
+	printf 'define Build/Prepare\n\t$(call Build/Prepare/Default)\n\tsed -i %s $(PKG_BUILD_DIR)/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c\nendef\n\n' "'s/bool pairwise/enum nl80211_key_type pairwise/g'" > /tmp/aic_prepare.mk
+	awk '/^..eval ..call BuildPackage,aic8800-pcie-firmware/ && !done {while ((getline line < "/tmp/aic_prepare.mk") > 0) print line; done=1} {print}' "$AIC_MK" > "$AIC_MK.tmp" && mv "$AIC_MK.tmp" "$AIC_MK"
 
-	cd $PKG_PATH && echo "aic8800 cfg80211 key type patch added!"
+	cd $PKG_PATH && echo "aic8800 cfg80211 key type fix added!"
 fi
