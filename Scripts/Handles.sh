@@ -18,7 +18,7 @@ if [ -d *"homeproxy"* ]; then
 
 	echo $RES_VER | tee china_ip4.ver china_ip6.ver china_list.ver gfw_list.ver
 	awk -F, '/^IP-CIDR,/{print $2 > "china_ip4.txt"} /^IP-CIDR6,/{print $2 > "china_ip6.txt"}' cncidr.txt
-	sed 's/^\\.//g' direct.txt > china_list.txt ; sed 's/^\\.//g' gfw.txt > gfw_list.txt
+	sed 's/^\.//g' direct.txt > china_list.txt ; sed 's/^\.//g' gfw.txt > gfw_list.txt
 	mv -f ./{china_*,gfw_list}.{ver,txt} ../$HP_PATH/resources/
 
 	cd .. && rm -rf ./$HP_RULE/
@@ -84,7 +84,7 @@ if [ -d *"luci-app-netspeedtest"* ]; then
 
 	cd ./luci-app-netspeedtest/
 
-	sed -i '$a\\exit 0' ./netspeedtest/files/99_netspeedtest.defaults
+	sed -i '$a\exit 0' ./netspeedtest/files/99_netspeedtest.defaults
 	sed -i 's/ca-certificates/ca-bundle/g' ./speedtest-cli/Makefile
 
 	cd $PKG_PATH && echo "netspeedtest has been fixed!"
@@ -100,7 +100,7 @@ if [ -d "$AIC_PATCH_DIR" ]; then
 	cat > "$AIC_PATCH_DIR/090-fix-cfg80211-key-type.patch" <<'PATCH_EOF'
 --- a/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
 +++ b/src/SDIO/driver_fw/driver/aic8800/aic8800_fdrv/rwnx_main.c
-@@ -2283,9 +2283,11 @@
+@@ -2283,10 +2283,12 @@
  static int rwnx_cfg80211_add_key(struct wiphy *wiphy, struct net_device *netdev,
  #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
                                 int link_id,
@@ -114,7 +114,7 @@ if [ -d "$AIC_PATCH_DIR" ]; then
      struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
      struct rwnx_vif *vif = netdev_priv(netdev);
      int i, error = 0;
-@@ -2398,7 +2400,7 @@
+@@ -2398,8 +2400,8 @@
  static int rwnx_cfg80211_get_key(struct wiphy *wiphy, struct net_device *netdev,
  #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
                                 int link_id,
@@ -124,7 +124,7 @@ if [ -d "$AIC_PATCH_DIR" ]; then
                                 void *cookie,
                                 void (*callback)(void *cookie, struct key_params*))
  {
-@@ -2416,7 +2418,7 @@
+@@ -2416,8 +2418,8 @@
  static int rwnx_cfg80211_del_key(struct wiphy *wiphy, struct net_device *netdev,
  #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
                                 int link_id,
@@ -134,13 +134,6 @@ if [ -d "$AIC_PATCH_DIR" ]; then
  {
      struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
      struct rwnx_vif *vif = netdev_priv(netdev);
-@@ -1,5 +1,5 @@
-         rwnx_cfg80211_add_key(wiphy, dev,
- #if (LINUX_VERSION_CODE >= HIGH_KERNEL_VERSION2)
-                               0,
- #endif
--                              sme->key_idx, false, NULL, &key_params);
-+                              sme->key_idx, NL80211_KEYTYPE_GROUP, NULL, &key_params);
 PATCH_EOF
 
 	cd $PKG_PATH && echo "aic8800 cfg80211 key type patch added!"
