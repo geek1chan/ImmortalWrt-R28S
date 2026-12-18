@@ -103,3 +103,15 @@ if [ -f "$AIC_MK" ]; then
 
 	cd $PKG_PATH && echo "aic8800 cfg80211 key type fix added!"
 fi
+
+#修复uboot-rockchip镜像文件名
+#上游2026-12-15合并后InstallDev首分支遮蔽TPL分支, staging只装u-boot.bin
+#拼镜像需要u-boot-rockchip.bin; 给nanopi-zero2-rk3528变体补UBOOT_IMAGE; 上游修复后删除本段
+UBOOT_MK="./boot/uboot-rockchip/Makefile"
+if [ -f "$UBOOT_MK" ]; then
+	echo " "
+
+	sed -i 's|NAME:=NanoPi R28S/Zero2|&\n  UBOOT_IMAGE:=u-boot-rockchip.bin|' "$UBOOT_MK"
+
+	cd $PKG_PATH && echo "uboot-rockchip image name fix added!"
+fi
