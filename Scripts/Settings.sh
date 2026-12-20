@@ -42,19 +42,20 @@ echo 'root:$1$4C5K7.$KQSzgarR6TWvov9ZTlKPS0:0:0:99999:7:::' > ./package/base-fil
 echo "default root password set to 'password'!"
 
 #IPv6自动切换: PPPoE拨号有PD用server分前缀, DHCP二级路由无PD用relay中继
-#hotplug在wan6上线时检测PD, 自动切dhcp.lan模式, 两种上网方式都自动获取IPv6
+#注意: PPPoE拨号时PD在动态接口wan_6上, 不在wan6; DHCP二级路由时wan6只有单个/64无PD
+#hotplug响应wan6/wan_6, PD两个接口都查, 任一有PD即server
 mkdir -p "./package/base-files/files/etc/hotplug.d/iface"
 cat > "./package/base-files/files/etc/hotplug.d/iface/98-ipv6-auto" <<'EOF'
 #!/bin/sh
-[ "$INTERFACE" = "wan6" ] || exit 0
+case "$INTERFACE" in wan6|wan_6) ;; *) exit 0 ;; esac
 case "$ACTION" in ifup|ifupdate) ;; *) exit 0 ;; esac
-# ifup时PD可能还没下发,等5秒; ifupdate是地址/前缀变化后触发,直接判
-# PD晚到时会再触发ifupdate自动纠正(server/relay互切,模式已对则不动)
 [ "$ACTION" = "ifup" ] && sleep 5
-PD=$(ifstatus wan6 2>/dev/null | jsonfilter -e '@["ipv6-prefix"][0].address' 2>/dev/null)
-case "$PD" in 2*|3*) HAS_PD=1 ;; *) HAS_PD=0 ;; esac
-if [ "$HAS_PD" = "1" ]; then
-	#有PD: server模式
+PD=""
+for IF in wan_6 wan6; do
+	P=$(ifstatus $IF 2>/dev/null | jsonfilter -e '@["ipv6-prefix"][0].address' 2>/dev/null)
+	case "$P" in 2*|3*) PD="$P"; break ;; esac
+done
+if [ -n "$PD" ]; then
 	if [ "$(uci -q get dhcp.lan.ra)" != "server" ]; then
 		uci set dhcp.lan.ra='server'
 		uci set dhcp.lan.dhcpv6='server'
@@ -66,7 +67,6 @@ if [ "$HAS_PD" = "1" ]; then
 		logger -t ipv6-auto "PD detected, LAN IPv6 server mode"
 	fi
 else
-	#无PD: relay模式
 	if [ "$(uci -q get dhcp.lan.ra)" != "relay" ]; then
 		uci set dhcp.lan.dhcpv6='relay'
 		uci set dhcp.lan.ra='relay'
