@@ -22,7 +22,7 @@ elif [ -f "$WIFI_UC" ]; then
 	#修改WIFI密码
 	sed -i "s/key='.*'/key='$WRT_WORD'/g" $WIFI_UC
 	#修改WIFI地区
-	sed -i "s/country='.*'/country='CN'/g" $WIFI_UC
+	sed -i "s/country='.*'/country='CN'/g" $WRT_UC
 	#修改WIFI加密
 	sed -i "s/encryption='.*'/encryption='psk2+ccmp'/g" $WIFI_UC
 fi
@@ -41,8 +41,48 @@ echo "default timezone set to Asia/Shanghai (CST-8)!"
 echo 'root:$1$4C5K7.$KQSzgarR6TWvov9ZTlKPS0:0:0:99999:7:::' > ./package/base-files/files/etc/shadow
 echo "default root password set to 'password'!"
 
-#IPv6: 拨号可获取DHCPv6-PD, 用官方默认RA server模式从PD分前缀给LAN
-#不再安装98-ipv6-relay首启脚本(relay是给上游只给单个/64无PD场景用的, 有PD时电脑拿不到地址)
+#IPv6自动切换: PPPoE拨号有PD用server分前缀, DHCP二级路由无PD用relay中继
+#hotplug在wan6上线时检测PD, 自动切dhcp.lan模式, 两种上网方式都自动获取IPv6
+mkdir -p "./package/base-files/files/etc/hotplug.d/iface"
+cat > "./package/base-files/files/etc/hotplug.d/iface/98-ipv6-auto" <<'EOF'
+#!/bin/sh
+[ "$INTERFACE" = "wan6" ] && [ "$ACTION" = "ifup" ] || exit 0
+sleep 5
+STATUS=$(ifstatus wan6 2>/dev/null)
+if echo "$STATUS" | grep -q '"ipv6-prefix"' && echo "$STATUS" | grep -q '"address": *"2'; then
+	#有PD: server模式
+	if [ "$(uci -q get dhcp.lan.ra)" != "server" ]; then
+		uci set dhcp.lan.ra='server'
+		uci set dhcp.lan.dhcpv6='server'
+		uci set dhcp.lan.ra_management='1'
+		uci -q delete dhcp.lan.ndp
+		uci -q delete dhcp.wan6
+		uci commit dhcp
+		/etc/init.d/odhcpd restart
+		logger -t ipv6-auto "PD detected, LAN IPv6 server mode"
+	fi
+else
+	#无PD: relay模式
+	if [ "$(uci -q get dhcp.lan.ra)" != "relay" ]; then
+		uci set dhcp.lan.dhcpv6='relay'
+		uci set dhcp.lan.ra='relay'
+		uci set dhcp.lan.ndp='relay'
+		uci -q delete dhcp.lan.ra_flags
+		uci set dhcp.wan6='dhcp'
+		uci set dhcp.wan6.interface='wan6'
+		uci set dhcp.wan6.master='1'
+		uci set dhcp.wan6.ra='relay'
+		uci set dhcp.wan6.dhcpv6='relay'
+		uci set dhcp.wan6.ndp='relay'
+		uci commit dhcp
+		/etc/init.d/odhcpd restart
+		logger -t ipv6-auto "No PD, LAN IPv6 relay mode"
+	fi
+fi
+exit 0
+EOF
+chmod +x "./package/base-files/files/etc/hotplug.d/iface/98-ipv6-auto"
+echo "hotplug 98-ipv6-auto installed!"
 
 #配置文件修改
 echo "CONFIG_PACKAGE_luci=y" >> ./.config
