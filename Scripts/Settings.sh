@@ -22,7 +22,7 @@ elif [ -f "$WIFI_UC" ]; then
 	#修改WIFI密码
 	sed -i "s/key='.*'/key='$WRT_WORD'/g" $WIFI_UC
 	#修改WIFI地区
-	sed -i "s/country='.*'/country='CN'/g" $WRT_UC
+	sed -i "s/country='.*'/country='CN'/g" $WIFI_UC
 	#修改WIFI加密
 	sed -i "s/encryption='.*'/encryption='psk2+ccmp'/g" $WIFI_UC
 fi
@@ -46,10 +46,14 @@ echo "default root password set to 'password'!"
 mkdir -p "./package/base-files/files/etc/hotplug.d/iface"
 cat > "./package/base-files/files/etc/hotplug.d/iface/98-ipv6-auto" <<'EOF'
 #!/bin/sh
-[ "$INTERFACE" = "wan6" ] && [ "$ACTION" = "ifup" ] || exit 0
-sleep 5
-STATUS=$(ifstatus wan6 2>/dev/null)
-if echo "$STATUS" | grep -q '"ipv6-prefix"' && echo "$STATUS" | grep -q '"address": *"2'; then
+[ "$INTERFACE" = "wan6" ] || exit 0
+case "$ACTION" in ifup|ifupdate) ;; *) exit 0 ;; esac
+# ifup时PD可能还没下发,等5秒; ifupdate是地址/前缀变化后触发,直接判
+# PD晚到时会再触发ifupdate自动纠正(server/relay互切,模式已对则不动)
+[ "$ACTION" = "ifup" ] && sleep 5
+PD=$(ifstatus wan6 2>/dev/null | jsonfilter -e '@["ipv6-prefix"][0].address' 2>/dev/null)
+case "$PD" in 2*|3*) HAS_PD=1 ;; *) HAS_PD=0 ;; esac
+if [ "$HAS_PD" = "1" ]; then
 	#有PD: server模式
 	if [ "$(uci -q get dhcp.lan.ra)" != "server" ]; then
 		uci set dhcp.lan.ra='server'
@@ -91,15 +95,6 @@ echo "CONFIG_PACKAGE_luci-theme-$WRT_THEME=y" >> ./.config
 #注: 不装 luci-app-$WRT_THEME-config(主题配置器), 用主题原始状态(用户要求删除 argon-config)
 
 #apk软件源(snapshots 滚动版)
-#★2026-09-28 实测: 国内镜像对 snapshots 全部不可用——清华/USTC/阿里/腾讯 404,
-#  SJTU 有但把 packages.adb 302 重定向到 mirrors.zju.edu.cn(浙大), 而浙大仅 ~6KB/s 巨慢,
-#  GNU wget 跟随重定向后卡死(每源等 60s 超时), 导致 apk update/iStore 装包巨慢甚至卡死.
-#  反而官方源 downloads.immortalwrt.org 走 Cloudflare CDN 最快(148KB/s, update 15 秒).
-#  故 snapshots 直接用官方源, 不用国内镜像.
-#VERSION_REPO 是编译变量, 写进 /etc/apk/repositories.d/distfeeds.list
-#坑: 依赖链 CONFIG_IMAGEOPT -> CONFIG_VERSIONOPT -> CONFIG_VERSION_REPO, 三级都要=y
-#    VERSION_REPO 在 image-config.in 里被 "if VERSIONOPT" 包裹, 而 VERSIONOPT 又是 "if IMAGEOPT" 的 menuconfig(default n)
-#    少开任何一个, kconfig(olddefconfig) 都会把下级的 REPO 丢弃, 源静默不生效(25ebdcf/d1ea589/2f8abc2 三批都因此白改)
 echo 'CONFIG_IMAGEOPT=y' >> ./.config
 echo 'CONFIG_VERSIONOPT=y' >> ./.config
 echo 'CONFIG_VERSION_REPO="https://downloads.immortalwrt.org/snapshots"' >> ./.config
@@ -111,7 +106,6 @@ fi
 
 #Rockchip 平台调整 (NanoPi R28S)
 if [[ "${WRT_TARGET^^}" == *"ROCKCHIP"* ]]; then
-	#注入 R28S 设备树/设备定义/board.d 映射
 	if [ -f "$GITHUB_WORKSPACE/Scripts/Inject-R28S.sh" ]; then
 		bash "$GITHUB_WORKSPACE/Scripts/Inject-R28S.sh"
 	fi
@@ -120,22 +114,14 @@ fi
 #高通平台调整
 DTS_PATH="./target/linux/qualcommax/dts/"
 if [[ "${WRT_TARGET^^}" == *"QUALCOMMAX"* ]]; then
-	#取消nss相关feed
 	echo "CONFIG_FEED_nss_packages=n" >> ./.config
 	echo "CONFIG_FEED_sqm_scripts_nss=n" >> ./.config
-	#设置NSS版本
 	echo "CONFIG_NSS_FIRMWARE_VERSION_11_4=n" >> ./.config
 	echo "CONFIG_NSS_FIRMWARE_VERSION_12_5=y" >> ./.config
-	#无WIFI配置调整Q6大小
 	if [[ "${WRT_CONFIG,,}" == *"wifi"* && "${WRT_CONFIG,,}" == *"no"* ]]; then
 		echo "WRT_WIFI=wifi-no" >> $GITHUB_ENV
 		find $DTS_PATH -type f ! -iname '*nowifi*' -exec sed -i 's/ipq\(6018\|8074\).dtsi/ipq\1-nowifi.dtsi/g' {} +
 		echo "qualcommax set up nowifi successfully!"
 	fi
-	#其他调整
 	echo "CONFIG_PACKAGE_kmod-usb-serial-qualcomm=y" >> ./.config
 fi
-
-
-#注：FULL 版代理核心已由 sing-box(homeproxy) 换成 xray-core(passwall)，
-#原先"固定 sing-box 到 1.14.1"的段落已移除——保留它会误改 passwall 自带的 sing-box Makefile。
